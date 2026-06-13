@@ -1,0 +1,950 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>德语教学管理系统</title>
+  <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            primary: '#4F46E5',
+            secondary: '#10B981',
+            accent: '#F59E0B',
+            tierA: '#EF4444',
+            tierB: '#F59E0B',
+            tierC: '#10B981'
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body { font-family: 'Inter', 'PingFang SC', 'Microsoft YaHei', sans-serif; }
+  </style>
+</head>
+<body class="bg-gray-100 min-h-screen">
+  <div id="app">
+    <div class="flex h-screen">
+      <!-- Sidebar -->
+      <aside class="w-64 bg-white shadow-lg flex flex-col">
+        <div class="p-4 border-b border-gray-100">
+          <div class="flex items-center gap-3">
+            <div class="w-10 h-10 bg-primary rounded-lg flex items-center justify-center">
+              <span class="text-white text-xl">🇩🇪</span>
+            </div>
+            <div>
+              <h1 class="font-semibold text-gray-800">德语教学管理</h1>
+              <p class="text-xs text-gray-500">v2.0</p>
+            </div>
+          </div>
+        </div>
+        
+        <!-- Class Selector -->
+        <div class="p-4 border-b border-gray-100">
+          <label class="text-xs font-medium text-gray-500 uppercase tracking-wider">当前班级</label>
+          <select v-model="currentClassId" class="w-full mt-2 px-3 py-2 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-primary focus:border-transparent">
+            <option v-for="cls in classes" :key="cls.id" :value="cls.id">{{ cls.name }}</option>
+          </select>
+        </div>
+        
+        <!-- Navigation -->
+        <nav class="flex-1 p-2">
+          <button v-for="item in navItems" :key="item.id"
+                  @click="currentView = item.id"
+                  :class="['w-full flex items-center gap-3 px-4 py-3 rounded-lg text-left transition-colors mb-1', currentView === item.id ? 'bg-primary text-white' : 'text-gray-600 hover:bg-gray-50']">
+            <span v-html="item.icon"></span>
+            <span class="font-medium">{{ item.name }}</span>
+            <span v-if="item.id === 'students' && currentStudents.length" class="ml-auto bg-gray-200 text-gray-700 text-xs px-2 py-0.5 rounded-full">{{ currentStudents.length }}</span>
+            <span v-if="item.id === 'assignments' && pendingAssignments.length" class="ml-auto bg-red-500 text-white text-xs px-2 py-0.5 rounded-full">{{ pendingAssignments.length }}</span>
+          </button>
+        </nav>
+        
+        <!-- Add Class Button -->
+        <div class="p-4 border-t border-gray-100">
+          <button @click="showClassModal = true" class="w-full flex items-center justify-center gap-2 px-4 py-2 border border-dashed border-gray-300 rounded-lg text-gray-500 hover:border-primary hover:text-primary transition-colors">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
+            </svg>
+            <span>添加班级</span>
+          </button>
+        </div>
+      </aside>
+      
+      <!-- Main Content -->
+      <main class="flex-1 overflow-auto">
+        <!-- Header -->
+        <header class="bg-white shadow-sm border-b border-gray-200 sticky top-0 z-10">
+          <div class="px-6 py-4 flex items-center justify-between">
+            <div>
+              <h2 class="text-xl font-semibold text-gray-800">{{ currentViewName }}</h2>
+              <p class="text-sm text-gray-500">{{ currentClass?.name || '请选择班级' }}</p>
+            </div>
+            <div class="flex items-center gap-4">
+              <div v-if="currentClass" class="flex gap-2">
+                <span class="px-3 py-1 bg-red-100 text-red-700 rounded-full text-sm">A层: {{ tierACount }}</span>
+                <span class="px-3 py-1 bg-amber-100 text-amber-700 rounded-full text-sm">B层: {{ tierBCount }}</span>
+                <span class="px-3 py-1 bg-green-100 text-green-700 rounded-full text-sm">C层: {{ tierCCount }}</span>
+              </div>
+            </div>
+          </div>
+        </header>
+        
+        <div class="p-6">
+          <!-- Students View -->
+          <div v-if="currentView === 'students'">
+            <div class="flex justify-between items-center mb-6">
+              <div class="flex gap-2">
+                <button @click="studentView = 'list'" :class="['px-4 py-2 rounded-lg font-medium transition-colors', studentView === 'list' ? 'bg-primary text-white' : 'bg-white text-gray-600 hover:bg-gray-50']">列表视图</button>
+                <button @click="studentView = 'tier'" :class="['px-4 py-2 rounded-lg font-medium transition-colors', studentView === 'tier' ? 'bg-primary text-white' : 'bg-white text-gray-600 hover:bg-gray-50']">分层视图</button>
+              </div>
+              <button v-if="currentClass" @click="openStudentModal()" class="bg-primary hover:bg-indigo-600 text-white px-4 py-2 rounded-lg font-medium flex items-center gap-2 transition-colors">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
+                </svg>
+                添加学生
+              </button>
+            </div>
+            
+            <!-- No Class Selected -->
+            <div v-if="!currentClass" class="bg-white rounded-xl p-12 shadow-sm text-center">
+              <div class="text-6xl mb-4">🏫</div>
+              <p class="text-gray-500 text-lg">请先选择或创建一个班级</p>
+            </div>
+            
+            <!-- Student List -->
+            <div v-else-if="studentView === 'list'">
+              <div v-if="currentStudents.length === 0" class="bg-white rounded-xl p-12 shadow-sm text-center">
+                <div class="text-6xl mb-4">📚</div>
+                <p class="text-gray-500 text-lg">暂无学生</p>
+                <p class="text-gray-400 text-sm mt-2">点击「添加学生」开始</p>
+              </div>
+              <div v-else class="bg-white rounded-xl shadow-sm overflow-hidden">
+                <table class="w-full">
+                  <thead class="bg-gray-50 border-b border-gray-100">
+                    <tr>
+                      <th class="text-left px-6 py-3 text-sm font-semibold text-gray-600">姓名</th>
+                      <th class="text-left px-6 py-3 text-sm font-semibold text-gray-600">分数</th>
+                      <th class="text-left px-6 py-3 text-sm font-semibold text-gray-600">学习目标</th>
+                      <th class="text-left px-6 py-3 text-sm font-semibold text-gray-600">层级</th>
+                      <th class="text-left px-6 py-3 text-sm font-semibold text-gray-600">操作</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-gray-50">
+                    <tr v-for="student in currentStudents" :key="student.id" class="hover:bg-gray-50 transition-colors">
+                      <td class="px-6 py-4 font-medium text-gray-800">{{ student.name }}</td>
+                      <td class="px-6 py-4 text-gray-600">{{ student.score }}</td>
+                      <td class="px-6 py-4 text-gray-600">{{ student.goal }}</td>
+                      <td class="px-6 py-4">
+                        <span :class="['px-2 py-1 rounded-full text-xs font-medium', getTierClass(student.tier)]">{{ getTierName(student.tier) }}</span>
+                      </td>
+                      <td class="px-6 py-4 flex gap-2">
+                        <button @click="openStudentModal(student)" class="text-primary hover:text-indigo-800 font-medium text-sm">编辑</button>
+                        <button @click="confirmDeleteStudent(student)" class="text-red-500 hover:text-red-700 font-medium text-sm">删除</button>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+            
+            <!-- Tier View -->
+            <div v-else class="grid grid-cols-3 gap-6">
+              <div v-for="tier in ['A', 'B', 'C']" :key="tier" :class="['bg-white rounded-xl p-6 shadow-sm border-t-4', getTierBorderClass(tier)]">
+                <div class="flex items-center gap-2 mb-4">
+                  <span :class="['w-8 h-8 rounded-full flex items-center justify-center text-white font-bold', getTierBgClass(tier)]">{{ tier }}</span>
+                  <div>
+                    <h3 class="font-semibold text-gray-800">{{ getTierTitle(tier) }}</h3>
+                    <p class="text-sm text-gray-500">{{ getStudentsByTier(tier).length }} 名学生</p>
+                  </div>
+                </div>
+                <div v-if="getStudentsByTier(tier).length === 0" class="text-center py-8 text-gray-400">
+                  <p class="text-sm">暂无学生</p>
+                </div>
+                <div v-else class="space-y-3">
+                  <div v-for="student in getStudentsByTier(tier)" :key="student.id" class="bg-gray-50 rounded-lg p-3 flex items-center justify-between">
+                    <div>
+                      <div class="font-medium text-gray-800">{{ student.name }}</div>
+                      <div class="text-xs text-gray-500">分数: {{ student.score }}</div>
+                    </div>
+                    <button @click="openStudentModal(student)" class="text-primary hover:text-indigo-800">
+                      <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/>
+                      </svg>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+          
+          <!-- Assignments View -->
+          <div v-if="currentView === 'assignments'">
+            <div class="flex justify-between items-center mb-6">
+              <div class="flex gap-2">
+                <button @click="assignmentFilter = 'all'" :class="['px-4 py-2 rounded-lg font-medium transition-colors', assignmentFilter === 'all' ? 'bg-primary text-white' : 'bg-white text-gray-600 hover:bg-gray-50']">全部</button>
+                <button @click="assignmentFilter = 'pending'" :class="['px-4 py-2 rounded-lg font-medium transition-colors', assignmentFilter === 'pending' ? 'bg-primary text-white' : 'bg-white text-gray-600 hover:bg-gray-50']">待批改</button>
+                <button @click="assignmentFilter = 'graded'" :class="['px-4 py-2 rounded-lg font-medium transition-colors', assignmentFilter === 'graded' ? 'bg-primary text-white' : 'bg-white text-gray-600 hover:bg-gray-50']">已批改</button>
+              </div>
+              <button v-if="currentClass" @click="openAssignmentModal()" class="bg-primary hover:bg-indigo-600 text-white px-4 py-2 rounded-lg font-medium flex items-center gap-2 transition-colors">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
+                </svg>
+                布置作业
+              </button>
+            </div>
+            
+            <div v-if="!currentClass" class="bg-white rounded-xl p-12 shadow-sm text-center">
+              <div class="text-6xl mb-4">📝</div>
+              <p class="text-gray-500 text-lg">请先选择班级</p>
+            </div>
+            
+            <div v-else-if="filteredAssignments.length === 0" class="bg-white rounded-xl p-12 shadow-sm text-center">
+              <div class="text-6xl mb-4">📋</div>
+              <p class="text-gray-500 text-lg">暂无作业</p>
+            </div>
+            
+            <div v-else class="grid gap-4">
+              <div v-for="assignment in filteredAssignments" :key="assignment.id" class="bg-white rounded-xl shadow-sm overflow-hidden">
+                <div class="p-6 border-b border-gray-100 flex justify-between items-start">
+                  <div>
+                    <h3 class="font-semibold text-lg text-gray-800">{{ assignment.title }}</h3>
+                    <p class="text-sm text-gray-500 mt-1">截止: {{ assignment.dueDate }} | 目标: {{ assignment.tier === 'ALL' ? '全部学生' : assignment.tier + '层' }}</p>
+                  </div>
+                  <span :class="['px-3 py-1 rounded-full text-xs font-medium', getAssignmentStatus(assignment).class]">
+                    {{ getAssignmentStatus(assignment).text }}
+                  </span>
+                </div>
+                <div class="p-6">
+                  <p class="text-gray-600 mb-4">{{ assignment.content }}</p>
+                  <div class="flex justify-between items-center">
+                    <span class="text-sm text-gray-500">已提交: {{ assignment.submissions.length }} / {{ currentStudents.length }}</span>
+                    <button @click="openSubmissionModal(assignment)" class="text-primary hover:text-indigo-800 font-medium text-sm">批改作业 →</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+          
+          <!-- Exams View -->
+          <div v-if="currentView === 'exams'">
+            <div class="flex justify-between items-center mb-6">
+              <h3 class="text-lg font-semibold text-gray-800">考试记录</h3>
+              <button v-if="currentClass" @click="openExamModal()" class="bg-primary hover:bg-indigo-600 text-white px-4 py-2 rounded-lg font-medium flex items-center gap-2 transition-colors">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
+                </svg>
+                添加考试
+              </button>
+            </div>
+            
+            <div v-if="!currentClass" class="bg-white rounded-xl p-12 shadow-sm text-center">
+              <div class="text-6xl mb-4">📖</div>
+              <p class="text-gray-500 text-lg">请先选择班级</p>
+            </div>
+            
+            <div v-else-if="currentExams.length === 0" class="bg-white rounded-xl p-12 shadow-sm text-center">
+              <div class="text-6xl mb-4">✍️</div>
+              <p class="text-gray-500 text-lg">暂无考试记录</p>
+            </div>
+            
+            <div v-else class="bg-white rounded-xl shadow-sm overflow-hidden">
+              <table class="w-full">
+                <thead class="bg-gray-50 border-b border-gray-100">
+                  <tr>
+                    <th class="text-left px-6 py-3 text-sm font-semibold text-gray-600">考试名称</th>
+                    <th class="text-left px-6 py-3 text-sm font-semibold text-gray-600">日期</th>
+                    <th class="text-left px-6 py-3 text-sm font-semibold text-gray-600">满分</th>
+                    <th class="text-left px-6 py-3 text-sm font-semibold text-gray-600">班级均分</th>
+                    <th class="text-left px-6 py-3 text-sm font-semibold text-gray-600">操作</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-gray-50">
+                  <tr v-for="exam in currentExams" :key="exam.id" class="hover:bg-gray-50 transition-colors">
+                    <td class="px-6 py-4 font-medium text-gray-800">{{ exam.name }}</td>
+                    <td class="px-6 py-4 text-gray-600">{{ exam.date }}</td>
+                    <td class="px-6 py-4 text-gray-600">{{ exam.totalScore }}</td>
+                    <td class="px-6 py-4 text-gray-600">{{ calculateExamAvg(exam) }}</td>
+                    <td class="px-6 py-4 flex gap-2">
+                      <button @click="openExamRecordModal(exam)" class="text-primary hover:text-indigo-800 font-medium text-sm">录入成绩</button>
+                      <button @click="confirmDeleteExam(exam)" class="text-red-500 hover:text-red-700 font-medium text-sm">删除</button>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+          
+          <!-- Score Chart View -->
+          <div v-if="currentView === 'scores'">
+            <div class="mb-6">
+              <h3 class="text-lg font-semibold text-gray-800 mb-4">成绩分析</h3>
+              <div class="flex gap-4">
+                <select v-model="selectedStudentId" class="px-4 py-2 border border-gray-200 rounded-lg">
+                  <option value="">选择学生查看个人曲线</option>
+                  <option v-for="s in currentStudents" :key="s.id" :value="s.id">{{ s.name }}</option>
+                </select>
+              </div>
+            </div>
+            
+            <div v-if="!currentClass" class="bg-white rounded-xl p-12 shadow-sm text-center">
+              <div class="text-6xl mb-4">📊</div>
+              <p class="text-gray-500 text-lg">请先选择班级</p>
+            </div>
+            
+            <div v-else class="grid grid-cols-2 gap-6">
+              <div class="bg-white rounded-xl p-6 shadow-sm">
+                <h4 class="font-semibold text-gray-800 mb-4">班级平均分趋势</h4>
+                <canvas id="trendChart" height="200"></canvas>
+              </div>
+              <div class="bg-white rounded-xl p-6 shadow-sm">
+                <h4 class="font-semibold text-gray-800 mb-4">各层平均分对比</h4>
+                <canvas id="tierChart" height="200"></canvas>
+              </div>
+              <div v-if="selectedStudentId" class="bg-white rounded-xl p-6 shadow-sm col-span-2">
+                <h4 class="font-semibold text-gray-800 mb-4">{{ selectedStudentName }} - 个人成绩曲线</h4>
+                <canvas id="studentChart" height="100"></canvas>
+              </div>
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
+
+    <!-- Class Modal -->
+    <div v-if="showClassModal" class="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+      <div class="bg-white rounded-xl p-6 w-full max-w-md shadow-xl">
+        <h2 class="text-lg font-semibold text-gray-800 mb-4">{{ editingClass ? '编辑班级' : '添加班级' }}</h2>
+        <form @submit.prevent="saveClass" class="space-y-4">
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">班级名称</label>
+            <input v-model="classForm.name" type="text" required class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent outline-none" placeholder="如：德语一班">
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">描述</label>
+            <input v-model="classForm.description" type="text" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent outline-none" placeholder="如：A2水平学生">
+          </div>
+          <div class="flex gap-3 pt-2">
+            <button type="button" @click="closeClassModal" class="flex-1 px-4 py-2 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 font-medium">取消</button>
+            <button type="submit" class="flex-1 px-4 py-2 bg-primary text-white rounded-lg hover:bg-indigo-600 font-medium">保存</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- Student Modal -->
+    <div v-if="showStudentModal" class="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+      <div class="bg-white rounded-xl p-6 w-full max-w-md shadow-xl">
+        <h2 class="text-lg font-semibold text-gray-800 mb-4">{{ editingStudent ? '编辑学生' : '添加学生' }}</h2>
+        <form @submit.prevent="saveStudent" class="space-y-4">
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">姓名</label>
+            <input v-model="studentForm.name" type="text" required class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent outline-none">
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">分数 (0-100)</label>
+            <input v-model.number="studentForm.score" type="number" min="0" max="100" required class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent outline-none">
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">学习目标</label>
+            <select v-model="studentForm.goal" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent outline-none">
+              <option value="德福考试">德福考试</option>
+              <option value="DSH考试">DSH考试</option>
+              <option value="欧标A2">欧标A2</option>
+              <option value="欧标B1">欧标B1</option>
+              <option value="欧标B2">欧标B2</option>
+              <option value="日常交流">日常交流</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">分层 (可选)</label>
+            <select v-model="studentForm.manualTier" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent outline-none">
+              <option value="">自动</option>
+              <option value="A">A层 - 优秀</option>
+              <option value="B">B层 - 中等</option>
+              <option value="C">C层 - 基础</option>
+            </select>
+          </div>
+          <div class="flex gap-3 pt-2">
+            <button type="button" @click="closeStudentModal" class="flex-1 px-4 py-2 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 font-medium">取消</button>
+            <button type="submit" class="flex-1 px-4 py-2 bg-primary text-white rounded-lg hover:bg-indigo-600 font-medium">保存</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- Assignment Modal -->
+    <div v-if="showAssignmentModal" class="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+      <div class="bg-white rounded-xl p-6 w-full max-w-md shadow-xl">
+        <h2 class="text-lg font-semibold text-gray-800 mb-4">布置作业</h2>
+        <form @submit.prevent="saveAssignment" class="space-y-4">
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">作业标题</label>
+            <input v-model="assignmentForm.title" type="text" required class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent outline-none">
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">作业内容</label>
+            <textarea v-model="assignmentForm.content" rows="3" required class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent outline-none"></textarea>
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">截止日期</label>
+            <input v-model="assignmentForm.dueDate" type="date" required class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent outline-none">
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">目标分层</label>
+            <select v-model="assignmentForm.tier" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent outline-none">
+              <option value="ALL">全部学生</option>
+              <option value="A">A层</option>
+              <option value="B">B层</option>
+              <option value="C">C层</option>
+            </select>
+          </div>
+          <div class="flex gap-3 pt-2">
+            <button type="button" @click="closeAssignmentModal" class="flex-1 px-4 py-2 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 font-medium">取消</button>
+            <button type="submit" class="flex-1 px-4 py-2 bg-primary text-white rounded-lg hover:bg-indigo-600 font-medium">发布</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- Submission Modal -->
+    <div v-if="showSubmissionModal" class="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+      <div class="bg-white rounded-xl p-6 w-full max-w-2xl shadow-xl max-h-[90vh] overflow-y-auto">
+        <h2 class="text-lg font-semibold text-gray-800 mb-4">批改作业 - {{ currentAssignment?.title }}</h2>
+        <div v-if="currentAssignment" class="space-y-4">
+          <div v-for="student in currentStudents" :key="student.id" class="border border-gray-200 rounded-lg p-4">
+            <div class="flex justify-between items-start mb-2">
+              <span class="font-medium text-gray-800">{{ student.name }}</span>
+              <span :class="['px-2 py-0.5 rounded text-xs', getSubmissionStatus(student.id, currentAssignment) === 'graded' ? 'bg-green-100 text-green-700' : getSubmissionStatus(student.id, currentAssignment) === 'submitted' ? 'bg-blue-100 text-blue-700' : 'bg-gray-100 text-gray-500']">
+                {{ getSubmissionStatusText(student.id, currentAssignment) }}
+              </span>
+            </div>
+            <div v-if="getSubmission(student.id, currentAssignment)" class="text-sm text-gray-600 mb-2">
+              <p class="whitespace-pre-wrap">{{ getSubmission(student.id, currentAssignment).content }}</p>
+              <div v-if="getSubmission(student.id, currentAssignment).score !== undefined" class="mt-2 flex gap-4">
+                <span class="text-primary font-medium">得分: {{ getSubmission(student.id, currentAssignment).score }}</span>
+                <span v-if="getSubmission(student.id, currentAssignment).comment" class="text-gray-500">评语: {{ getSubmission(student.id, currentAssignment).comment }}</span>
+              </div>
+            </div>
+            <div class="flex gap-2 mt-2">
+              <input v-model="submissionForm[student.id].content" type="text" class="flex-1 px-3 py-1 border border-gray-200 rounded text-sm" :placeholder="getSubmission(student.id, currentAssignment) ? '修改评语' : '提交内容'">
+              <input v-model.number="submissionForm[student.id].score" type="number" min="0" class="w-20 px-3 py-1 border border-gray-200 rounded text-sm" placeholder="分数">
+              <button @click="saveSubmission(student.id, currentAssignment)" class="px-3 py-1 bg-primary text-white rounded text-sm hover:bg-indigo-600">保存</button>
+            </div>
+          </div>
+        </div>
+        <div class="flex justify-end mt-4">
+          <button @click="showSubmissionModal = false" class="px-4 py-2 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 font-medium">关闭</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Exam Modal -->
+    <div v-if="showExamModal" class="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+      <div class="bg-white rounded-xl p-6 w-full max-w-md shadow-xl">
+        <h2 class="text-lg font-semibold text-gray-800 mb-4">添加考试</h2>
+        <form @submit.prevent="saveExam" class="space-y-4">
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">考试名称</label>
+            <input v-model="examForm.name" type="text" required class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent outline-none" placeholder="如：期中考试">
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">考试日期</label>
+            <input v-model="examForm.date" type="date" required class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent outline-none">
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">满分</label>
+            <input v-model.number="examForm.totalScore" type="number" min="1" required class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent outline-none" placeholder="100">
+          </div>
+          <div class="flex gap-3 pt-2">
+            <button type="button" @click="closeExamModal" class="flex-1 px-4 py-2 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 font-medium">取消</button>
+            <button type="submit" class="flex-1 px-4 py-2 bg-primary text-white rounded-lg hover:bg-indigo-600 font-medium">保存</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- Exam Record Modal -->
+    <div v-if="showExamRecordModal" class="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+      <div class="bg-white rounded-xl p-6 w-full max-w-2xl shadow-xl max-h-[90vh] overflow-y-auto">
+        <h2 class="text-lg font-semibold text-gray-800 mb-4">录入成绩 - {{ currentExam?.name }}</h2>
+        <div v-if="currentExam" class="space-y-3">
+          <div v-for="student in currentStudents" :key="student.id" class="flex items-center gap-4 border border-gray-200 rounded-lg p-3">
+            <span class="w-24 font-medium text-gray-800">{{ student.name }}</span>
+            <input v-model.number="examRecordForm[student.id]" type="number" min="0" :max="currentExam.totalScore" class="flex-1 px-3 py-1 border border-gray-200 rounded" :placeholder="'0-' + currentExam.totalScore">
+            <span class="text-sm text-gray-500">满分: {{ currentExam.totalScore }}</span>
+          </div>
+        </div>
+        <div class="flex justify-end gap-3 mt-4">
+          <button @click="showExamRecordModal = false" class="px-4 py-2 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 font-medium">取消</button>
+          <button @click="saveExamRecords" class="px-4 py-2 bg-primary text-white rounded-lg hover:bg-indigo-600 font-medium">保存成绩</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Delete Confirm Modal -->
+    <div v-if="deletingItem" class="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+      <div class="bg-white rounded-xl p-6 w-full max-w-sm shadow-xl">
+        <div class="text-center">
+          <div class="text-5xl mb-4">⚠️</div>
+          <h2 class="text-lg font-semibold text-gray-800 mb-2">确认删除</h2>
+          <p class="text-gray-500 mb-6">{{ deletingItem.type === 'student' ? '确定要删除该学生吗？' : deletingItem.type === 'exam' ? '确定要删除该考试记录吗？' : '确定要删除该班级吗？' }}</p>
+          <div class="flex gap-3">
+            <button @click="deletingItem = null" class="flex-1 px-4 py-2 border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 font-medium">取消</button>
+            <button @click="confirmDelete" class="flex-1 px-4 py-2 bg-red-500 text-white rounded-lg hover:bg-red-600 font-medium">删除</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const { createApp, ref, computed, watch, onMounted, nextTick } = Vue
+
+    createApp({
+      setup() {
+        // Navigation
+        const currentView = ref('students')
+        const navItems = [
+          { id: 'students', name: '学生管理', icon: '👥' },
+          { id: 'assignments', name: '作业管理', icon: '📝' },
+          { id: 'exams', name: '考试记录', icon: '📖' },
+          { id: 'scores', name: '成绩图表', icon: '📊' }
+        ]
+
+        const currentViewName = computed(() => navItems.find(n => n.id === currentView.value)?.name || '')
+
+        // Data
+        const classes = ref([])
+        const students = ref([])
+        const assignments = ref([])
+        const exams = ref([])
+
+        // State
+        const currentClassId = ref(null)
+        const studentView = ref('list')
+        const assignmentFilter = ref('all')
+        const showClassModal = ref(false)
+        const showStudentModal = ref(false)
+        const showAssignmentModal = ref(false)
+        const showSubmissionModal = ref(false)
+        const showExamModal = ref(false)
+        const showExamRecordModal = ref(false)
+        const editingClass = ref(null)
+        const editingStudent = ref(null)
+        const deletingItem = ref(null)
+        const currentAssignment = ref(null)
+        const currentExam = ref(null)
+        const selectedStudentId = ref('')
+
+        // Forms
+        const classForm = ref({ name: '', description: '' })
+        const studentForm = ref({ name: '', score: 70, goal: '德福考试', manualTier: '' })
+        const assignmentForm = ref({ title: '', content: '', dueDate: '', tier: 'ALL' })
+        const examForm = ref({ name: '', date: '', totalScore: 100 })
+        const submissionForm = ref({})
+        const examRecordForm = ref({})
+
+        // Charts
+        let trendChart = null
+        let tierChart = null
+        let studentChart = null
+
+        // Computed
+        const currentClass = computed(() => classes.value.find(c => c.id === currentClassId.value))
+        const currentStudents = computed(() => students.value.filter(s => s.classId === currentClassId.value))
+        const currentAssignments = computed(() => assignments.value.filter(a => a.classId === currentClassId.value))
+        const currentExams = computed(() => exams.value.filter(e => e.classId === currentClassId.value).sort((a, b) => new Date(b.date) - new Date(a.date)))
+        
+        const tierACount = computed(() => currentStudents.value.filter(s => s.tier === 'A').length)
+        const tierBCount = computed(() => currentStudents.value.filter(s => s.tier === 'B').length)
+        const tierCCount = computed(() => currentStudents.value.filter(s => s.tier === 'C').length)
+        
+        const selectedStudentName = computed(() => {
+          const s = currentStudents.value.find(s => s.id === selectedStudentId.value)
+          return s ? s.name : ''
+        })
+
+        const pendingAssignments = computed(() => currentAssignments.value.filter(a => a.submissions.some(s => s.score === undefined || s.score === null)))
+
+        const filteredAssignments = computed(() => {
+          if (assignmentFilter.value === 'pending') return currentAssignments.value.filter(a => a.submissions.some(s => s.score === undefined || s.score === null))
+          if (assignmentFilter.value === 'graded') return currentAssignments.value.filter(a => a.submissions.length > 0 && a.submissions.every(s => s.score !== undefined && s.score !== null))
+          return currentAssignments.value
+        })
+
+        // Methods
+        const loadData = () => {
+          const saved = localStorage.getItem('german-class-data')
+          if (saved) {
+            const data = JSON.parse(saved)
+            classes.value = data.classes || []
+            students.value = data.students || []
+            assignments.value = data.assignments || []
+            exams.value = data.exams || []
+            if (classes.value.length > 0) currentClassId.value = classes.value[0].id
+          } else {
+            // Init sample data
+            const classId = Date.now().toString()
+            classes.value = [
+              { id: classId, name: '德语一班', description: 'A2-B1水平学生' }
+            ]
+            const sampleStudents = [
+              { name: '李明', score: 95 }, { name: '王芳', score: 88 }, { name: '张伟', score: 72 },
+              { name: '刘洋', score: 85 }, { name: '陈静', score: 68 }, { name: '赵磊', score: 58 },
+              { name: '周婷', score: 92 }, { name: '吴强', score: 45 }, { name: '郑洁', score: 78 },
+              { name: '孙浩', score: 83 }, { name: '林梅', score: 62 }, { name: '黄磊', score: 51 },
+              { name: '杨丽', score: 90 }, { name: '徐刚', score: 75 }, { name: '马超', score: 38 }
+            ]
+            students.value = sampleStudents.map((s, i) => ({
+              id: (Date.now() + i).toString(),
+              classId: classId,
+              name: s.name,
+              score: s.score,
+              goal: '德福考试',
+              tier: s.score >= 85 ? 'A' : s.score >= 60 ? 'B' : 'C'
+            }))
+            currentClassId.value = classId
+            saveData()
+          }
+        }
+
+        const saveData = () => {
+          localStorage.setItem('german-class-data', JSON.stringify({
+            classes: classes.value,
+            students: students.value,
+            assignments: assignments.value,
+            exams: exams.value
+          }))
+        }
+
+        const calculateTier = (score) => score >= 85 ? 'A' : score >= 60 ? 'B' : 'C'
+
+        const getTierClass = (tier) => ({ A: 'bg-red-100 text-red-700', B: 'bg-amber-100 text-amber-700', C: 'bg-green-100 text-green-700' }[tier])
+        const getTierName = (tier) => ({ A: 'A层', B: 'B层', C: 'C层' }[tier])
+        const getTierBgClass = (tier) => ({ A: 'bg-tierA', B: 'bg-tierB', C: 'bg-tierC' }[tier])
+        const getTierBorderClass = (tier) => ({ A: 'border-t-tierA', B: 'border-t-tierB', C: 'border-t-tierC' }[tier])
+        const getTierTitle = (tier) => ({ A: '优秀组', B: '中等组', C: '基础组' }[tier])
+        const getStudentsByTier = (tier) => currentStudents.value.filter(s => s.tier === tier)
+
+        // Class methods
+        const openClassModal = (cls = null) => {
+          editingClass.value = cls
+          if (cls) {
+            classForm.value = { name: cls.name, description: cls.description }
+          } else {
+            classForm.value = { name: '', description: '' }
+          }
+          showClassModal.value = true
+        }
+
+        const closeClassModal = () => {
+          showClassModal.value = false
+          editingClass.value = null
+        }
+
+        const saveClass = () => {
+          if (editingClass.value) {
+            const idx = classes.value.findIndex(c => c.id === editingClass.value.id)
+            if (idx !== -1) {
+              classes.value[idx] = { ...classes.value[idx], ...classForm.value }
+            }
+          } else {
+            classes.value.push({ id: Date.now().toString(), ...classForm.value })
+            if (!currentClassId.value) currentClassId.value = classes.value[classes.value.length - 1].id
+          }
+          saveData()
+          closeClassModal()
+        }
+
+        // Student methods
+        const openStudentModal = (student = null) => {
+          editingStudent.value = student
+          if (student) {
+            studentForm.value = { name: student.name, score: student.score, goal: student.goal, manualTier: student.tier }
+          } else {
+            studentForm.value = { name: '', score: 70, goal: '德福考试', manualTier: '' }
+          }
+          showStudentModal.value = true
+        }
+
+        const closeStudentModal = () => {
+          showStudentModal.value = false
+          editingStudent.value = null
+        }
+
+        const saveStudent = () => {
+          const tier = studentForm.value.manualTier || calculateTier(studentForm.value.score)
+          if (editingStudent.value) {
+            const idx = students.value.findIndex(s => s.id === editingStudent.value.id)
+            if (idx !== -1) {
+              students.value[idx] = { ...students.value[idx], ...studentForm.value, tier }
+            }
+          } else {
+            students.value.push({ id: Date.now().toString(), classId: currentClassId.value, ...studentForm.value, tier })
+          }
+          saveData()
+          closeStudentModal()
+        }
+
+        const confirmDeleteStudent = (student) => {
+          deletingItem.value = { type: 'student', data: student }
+        }
+
+        // Assignment methods
+        const openAssignmentModal = () => {
+          assignmentForm.value = { title: '', content: '', dueDate: '', tier: 'ALL' }
+          showAssignmentModal.value = true
+        }
+
+        const closeAssignmentModal = () => showAssignmentModal.value = false
+
+        const saveAssignment = () => {
+          assignments.value.push({
+            id: Date.now().toString(),
+            classId: currentClassId.value,
+            ...assignmentForm.value,
+            submissions: []
+          })
+          saveData()
+          closeAssignmentModal()
+        }
+
+        const openSubmissionModal = (assignment) => {
+          currentAssignment.value = assignment
+          submissionForm.value = {}
+          assignment.submissions.forEach(s => {
+            submissionForm.value[s.studentId] = { content: s.content || '', score: s.score }
+          })
+          showSubmissionModal.value = true
+        }
+
+        const getSubmission = (studentId, assignment) => assignment.submissions.find(s => s.studentId === studentId)
+        
+        const getSubmissionStatus = (studentId, assignment) => {
+          const sub = getSubmission(studentId, assignment)
+          if (!sub) return 'pending'
+          if (sub.score !== undefined && sub.score !== null) return 'graded'
+          return 'submitted'
+        }
+
+        const getSubmissionStatusText = (studentId, assignment) => {
+          const status = getSubmissionStatus(studentId, assignment)
+          return { pending: '未提交', submitted: '待批改', graded: '已批改' }[status]
+        }
+
+        const getAssignmentStatus = (assignment) => {
+          if (!assignment.submissions || assignment.submissions.length === 0) return { text: '未开始', class: 'bg-gray-100 text-gray-600' }
+          const allGraded = assignment.submissions.every(s => s.score !== undefined && s.score !== null)
+          if (allGraded) return { text: '已批改', class: 'bg-green-100 text-green-700' }
+          return { text: '待批改', class: 'bg-amber-100 text-amber-700' }
+        }
+
+        const saveSubmission = (studentId, assignment) => {
+          let sub = assignment.submissions.find(s => s.studentId === studentId)
+          if (!sub) {
+            sub = { studentId }
+            assignment.submissions.push(sub)
+          }
+          sub.content = submissionForm.value[studentId]?.content || sub.content
+          sub.score = submissionForm.value[studentId]?.score
+          saveData()
+        }
+
+        // Exam methods
+        const openExamModal = () => {
+          examForm.value = { name: '', date: '', totalScore: 100 }
+          showExamModal.value = true
+        }
+
+        const closeExamModal = () => showExamModal.value = false
+
+        const saveExam = () => {
+          exams.value.push({
+            id: Date.now().toString(),
+            classId: currentClassId.value,
+            ...examForm.value,
+            records: []
+          })
+          saveData()
+          closeExamModal()
+        }
+
+        const openExamRecordModal = (exam) => {
+          currentExam.value = exam
+          examRecordForm.value = {}
+          exam.records.forEach(r => {
+            examRecordForm.value[r.studentId] = r.score
+          })
+          showExamRecordModal.value = true
+        }
+
+        const saveExamRecords = () => {
+          if (!currentExam.value) return
+          currentExam.value.records = Object.entries(examRecordForm.value).map(([studentId, score]) => ({ studentId, score: parseFloat(score) || 0 }))
+          saveData()
+          showExamRecordModal.value = false
+        }
+
+        const calculateExamAvg = (exam) => {
+          if (!exam.records || exam.records.length === 0) return '-'
+          const avg = exam.records.reduce((sum, r) => sum + (r.score || 0), 0) / exam.records.length
+          return avg.toFixed(1)
+        }
+
+        const confirmDeleteExam = (exam) => {
+          deletingItem.value = { type: 'exam', data: exam }
+        }
+
+        const confirmDeleteClass = (cls) => {
+          deletingItem.value = { type: 'class', data: cls }
+        }
+
+        const confirmDelete = () => {
+          if (!deletingItem.value) return
+          const { type, data } = deletingItem.value
+          if (type === 'student') {
+            students.value = students.value.filter(s => s.id !== data.id)
+          } else if (type === 'exam') {
+            exams.value = exams.value.filter(e => e.id !== data.id)
+          } else if (type === 'class') {
+            classes.value = classes.value.filter(c => c.id !== data.id)
+            students.value = students.value.filter(s => s.classId !== data.id)
+            assignments.value = assignments.value.filter(a => a.classId !== data.id)
+            exams.value = exams.value.filter(e => e.classId !== data.id)
+            if (currentClassId.value === data.id) currentClassId.value = classes.value[0]?.id || null
+          }
+          saveData()
+          deletingItem.value = null
+        }
+
+        // Chart methods
+        const renderCharts = () => {
+          nextTick(() => {
+            renderTrendChart()
+            renderTierChart()
+            renderStudentChart()
+          })
+        }
+
+        const renderTrendChart = () => {
+          const ctx = document.getElementById('trendChart')
+          if (!ctx) return
+          if (trendChart) trendChart.destroy()
+          
+          const sortedExams = [...currentExams.value].sort((a, b) => new Date(a.date) - new Date(b.date))
+          trendChart = new Chart(ctx, {
+            type: 'line',
+            data: {
+              labels: sortedExams.map(e => e.name),
+              datasets: [{
+                label: '班级平均分',
+                data: sortedExams.map(e => calculateExamAvg(e) !== '-' ? parseFloat(calculateExamAvg(e)) : null),
+                borderColor: '#4F46E5',
+                backgroundColor: 'rgba(79, 70, 229, 0.1)',
+                fill: true,
+                tension: 0.3
+              }]
+            },
+            options: { responsive: true, plugins: { legend: { display: false } } }
+          })
+        }
+
+        const renderTierChart = () => {
+          const ctx = document.getElementById('tierChart')
+          if (!ctx) return
+          if (tierChart) tierChart.destroy()
+          
+          const tiers = ['A', 'B', 'C']
+          const avgScores = tiers.map(tier => {
+            const tierStudents = currentStudents.value.filter(s => s.tier === tier)
+            if (tierStudents.length === 0) return 0
+            return tierStudents.reduce((sum, s) => sum + s.score, 0) / tierStudents.length
+          })
+          
+          tierChart = new Chart(ctx, {
+            type: 'bar',
+            data: {
+              labels: ['A层', 'B层', 'C层'],
+              datasets: [{
+                label: '平均分',
+                data: avgScores,
+                backgroundColor: ['#EF4444', '#F59E0B', '#10B981']
+              }]
+            },
+            options: { responsive: true, plugins: { legend: { display: false } } }
+          })
+        }
+
+        const renderStudentChart = () => {
+          const ctx = document.getElementById('studentChart')
+          if (!ctx || !selectedStudentId.value) return
+          if (studentChart) studentChart.destroy()
+          
+          const sortedExams = [...currentExams.value].sort((a, b) => new Date(a.date) - new Date(b.date))
+          const records = sortedExams.map(e => {
+            const record = e.records.find(r => r.studentId === selectedStudentId.value)
+            return record ? record.score : null
+          })
+          
+          studentChart = new Chart(ctx, {
+            type: 'line',
+            data: {
+              labels: sortedExams.map(e => e.name),
+              datasets: [{
+                label: selectedStudentName.value,
+                data: records,
+                borderColor: '#10B981',
+                backgroundColor: 'rgba(16, 185, 129, 0.1)',
+                fill: true,
+                tension: 0.3
+              }]
+            },
+            options: { responsive: true }
+          })
+        }
+
+        // Watchers
+        watch(currentView, (val) => {
+          if (val === 'scores') renderCharts()
+        })
+        watch(currentClassId, () => {
+          if (currentView.value === 'scores') renderCharts()
+        })
+        watch(selectedStudentId, () => {
+          if (currentView.value === 'scores') renderStudentChart()
+        })
+        watch(currentExams, () => {
+          if (currentView.value === 'scores') renderCharts()
+        }, { deep: true })
+
+        onMounted(() => {
+          loadData()
+        })
+
+        return {
+          currentView, navItems, currentViewName, classes, students, assignments, exams,
+          currentClassId, currentClass, currentStudents, currentAssignments, currentExams,
+          tierACount, tierBCount, tierCCount, selectedStudentId, selectedStudentName,
+          pendingAssignments, filteredAssignments, studentView, assignmentFilter,
+          showClassModal, showStudentModal, showAssignmentModal, showSubmissionModal,
+          showExamModal, showExamRecordModal, editingClass, editingStudent, deletingItem,
+          currentAssignment, currentExam,
+          classForm, studentForm, assignmentForm, examForm, submissionForm, examRecordForm,
+          calculateTier, getTierClass, getTierName, getTierBgClass, getTierBorderClass, getTierTitle, getStudentsByTier,
+          openClassModal, closeClassModal, saveClass, openStudentModal, closeStudentModal, saveStudent,
+          confirmDeleteStudent, openAssignmentModal, closeAssignmentModal, saveAssignment,
+          openSubmissionModal, getSubmission, getSubmissionStatus, getSubmissionStatusText, getAssignmentStatus, saveSubmission,
+          openExamModal, closeExamModal, saveExam, openExamRecordModal, saveExamRecords, calculateExamAvg,
+          confirmDeleteExam, confirmDeleteClass, confirmDelete
+        }
+      }
+    }).mount('#app')
+  </script>
+</body>
+</html>
